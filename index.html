@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0510">
+<title>For Ilma</title>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Quicksand:wght@500&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#07040a;color:#f4e9f1;font-family:Quicksand,system-ui,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
+  button,.btn{font:inherit;font-size:14px;color:#ffe3f1;background:rgba(40,16,34,.75);border:1px solid rgba(255,120,180,.4);border-radius:99px;padding:10px 12px;min-height:44px;cursor:pointer;white-space:nowrap}
+  [hidden]{display:none!important}
+  label.btn{display:inline-flex;align-items:center}
+  input{display:none}
+  #replay{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom))}
+  #bar{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom));display:flex;gap:6px;justify-content:center;padding:0 6px}
+  #msg{position:fixed;left:0;right:0;top:calc(14px + env(safe-area-inset-top));text-align:center;font-size:14px;padding:0 20px;color:#cbb6c6;pointer-events:none}
+  #cap{position:fixed;left:0;right:0;bottom:calc(72px + env(safe-area-inset-bottom));text-align:center;padding:0 16px;pointer-events:none;opacity:0;transform:translateY(20px);transition:opacity 1.2s 1.4s,transform 1.2s 1.4s}
+  #cap.show{opacity:1;transform:none}
+  h1{margin:0;font:700 clamp(40px,12vw,64px)/1.15 'Dancing Script',cursive;color:#ff6fb0;text-shadow:0 0 24px rgba(255,80,160,.6)}
+  h1 span{display:inline-block;font-size:.65em;color:#ff1f3d;animation:beat 1.1s infinite}
+  #cap p{margin:4px 0 0;font-size:clamp(16px,4.8vw,22px);letter-spacing:.03em}
+  .heart{position:fixed;z-index:0;bottom:-30px;pointer-events:none;animation:rise linear forwards}
+  @keyframes beat{0%,40%,100%{transform:scale(1)}20%{transform:scale(1.3)}}
+  @keyframes rise{to{transform:translateY(-110vh) rotate(25deg);opacity:0}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg">A little something for Ilma</div>
+<div id="bar">
+  <label class="btn">Choose photo<input id="pic" type="file" accept="image/*"></label>
+  <label class="btn">Add song<input id="song" type="file" accept="audio/*"></label>
+  <button id="save">Save</button>
+</div>
+<button id="replay" hidden>Replay</button>
+<div id="cap">
+  <h1>Ilma <span>❤️</span></h1>
+  <p>I am really really sorry</p>
+</div>
+<script>
+// ===== YOUR PHOTO: a file name like "ilma.jpg" (same folder), or leave "" and use the button =====
+const PHOTO = "me.jpG";
+const MARKS = [];
+const SONG = "song.mp3";      // e.g. "song.mp3" (same folder), or use the Song button
+// ================================================================================================
+const SOURCE = '<!doctype html>\n' + document.documentElement.outerHTML;   // used by the Save button
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d'), msg = $('msg'), bar = $('bar'), cap = $('cap');
+const audio = new Audio(); audio.loop = true; let song = SONG, opened = false;
+if(song) audio.src = song;
+const CHARS = "01<>{}=+*;:/#♥";
+let img, data = "", cells = [], px, cols, rows, cw, ch, ox, oy, W, H, start = 0;
+let mouse = null, marking = false, marks = MARKS.slice(), nextBlink = 0, blinkAt = -1e4;
+const rnd = () => CHARS[Math.random()*CHARS.length|0];
+
+function use(src){
+  const i = new Image();
+  i.onload = () => {
+    // shrink big phone photos so it stays fast and the saved file stays small
+    const k = Math.min(1, 900/Math.max(i.width,i.height)), t = document.createElement('canvas');
+    t.width = i.width*k; t.height = i.height*k;
+    const g = t.getContext('2d'); g.drawImage(i,0,0,t.width,t.height);
+    try { data = t.toDataURL('image/jpeg',0.88); } catch(e) { return fail(); }
+    img = t; bar.hidden = PHOTO.startsWith('data:');   // no buttons in her copy
+    opened = false; $('replay').hidden = true; cap.classList.remove('show'); audio.pause();
+    msg.textContent = "Tap to open ❤️";
+    build(true);
+  };
+  i.onerror = fail;
+  i.src = src;
+}
+function fail(){ msg.textContent = "That photo could not be opened. Please use Choose photo."; }
+
+function build(restart){
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W*dpr; cv.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  if(!img) return;
+  const top = 40, bottom = 190;      // room for text and buttons
+  const s = Math.max(0.05, Math.min(W*0.96/img.width, (H-top-bottom)/img.height));
+  const w = img.width*s, h = img.height*s;
+  cols = Math.round(Math.max(90, Math.min(170, w/3))); cw = w/cols; ch = cw*1.3; rows = Math.max(1,Math.floor(h/ch));
+  ox = (W-w)/2; oy = top + (H-top-bottom-h)/2;
+  const t = document.createElement('canvas'); t.width = cols; t.height = rows;
+  const tc = t.getContext('2d'); tc.drawImage(img,0,0,cols,rows);
+  px = tc.getImageData(0,0,cols,rows).data;
+  if(restart) start = performance.now();
+  cells = [];
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    const edge = Math.min(1,(1.2-Math.hypot((c/cols-.5)*2,(r/rows-.5)*2))/.4);
+    if(edge > 0) cells.push({c, r, edge, ch:rnd(), seed:Math.random()*6.28,
+      x: restart ? Math.random()*W : ox+c*cw, y: restart ? Math.random()*H : oy+r*ch,
+      delay: Math.random()*900 + r/rows*900});
+  }
+}
+
+const colour = (c,r) => {
+  c = Math.max(0,Math.min(cols-1,c|0)); r = Math.max(0,Math.min(rows-1,r|0));
+  const i = (r*cols+c)*4; return [px[i],px[i+1],px[i+2]];
+};
+
+// picks the colour for each character; this is what blinks and moves the eyes
+function sample(p, blink){
+  if(marks.length < 3 || marking) return colour(p.c,p.r);
+  const [a,b] = marks;                                       // stored as 0..1 of the picture
+  const rx = Math.hypot((b.x-a.x)*cols, (b.y-a.y)*rows*1.3)*0.23, ry = rx*0.5/1.3;
+  for(const e of [a,b]){
+    const ec = e.x*cols, er = e.y*rows, dx = (p.c-ec)/rx, dy = (p.r-er)/ry, d = dx*dx+dy*dy;
+    if(d >= 1) continue;
+    const lid = -1+2*blink;
+    if(blink > 0 && dy < lid){
+      const col = colour(p.c, p.r-ry*1.7);
+      return lid-dy < .3 && blink > .6 ? col.map(v => v*.45) : col;
+    }
+    if(!mouse) return colour(p.c,p.r);
+    const lx = Math.max(-1,Math.min(1,(mouse.x-ox-ec*cw)/(W*.35)));
+    const ly = Math.max(-1,Math.min(1,(mouse.y-oy-er*ch)/(H*.35)));
+    return colour(p.c-lx*rx*.35*(1-d), p.r-ly*ry*.35*(1-d));
+  }
+  return colour(p.c,p.r);
+}
+
+function frame(now){
+  requestAnimationFrame(frame);
+  ctx.fillStyle = '#07040a'; ctx.fillRect(0,0,W,H);
+  if(!img || !opened) return;
+  if(now > nextBlink){ blinkAt = now; nextBlink = now+2200+Math.random()*2600; }
+  const bt = (now-blinkAt)/220, blink = bt < 1 ? Math.sin(Math.PI*bt) : 0;
+  ctx.font = `bold ${ch}px ui-monospace,Menlo,Consolas,monospace`; ctx.textBaseline = 'top';
+  for(const p of cells){
+    const age = now-start-p.delay;
+    if(age < 0) continue;
+    let tx = ox+p.c*cw, ty = oy+p.r*ch;
+    if(mouse && !marking){
+      const dx = tx-mouse.x, dy = ty-mouse.y, d = Math.hypot(dx,dy);
+      if(d < 50 && d > 0){ tx += dx/d*(50-d)*.6; ty += dy/d*(50-d)*.6; }
+    }
+    p.x += (tx-p.x)*.1; p.y += (ty-p.y)*.1;
+    const [R,G,B] = sample(p, blink), fade = Math.min(1,age/600)*p.edge;
+    if(Math.random() < .001) p.ch = rnd();
+    const glow = 1.3 + .08*Math.sin(now/600+p.seed);
+    ctx.fillStyle = `rgba(${R},${G},${B},${.75*fade})`; ctx.fillRect(p.x,p.y,cw+.3,ch+.3);
+    ctx.fillStyle = `rgba(${R*glow|0},${G*glow|0},${B*glow|0},${fade})`; ctx.fillText(p.ch,p.x,p.y);
+  }
+  if(marking){ ctx.strokeStyle = '#ff6fb0'; ctx.lineWidth = 2;
+    for(const m of marks){ ctx.beginPath(); ctx.arc(ox+m.x*cols*cw, oy+m.y*rows*ch, 8,0,7); ctx.stroke(); } }
+}
+
+function hearts(){
+  for(let i=0;i<24;i++){
+    const h = document.createElement('div'); h.className = 'heart';
+    h.textContent = ['❤️','💗','💕'][i%3];
+    h.style.cssText = `left:${Math.random()*95}%;font-size:${12+Math.random()*20}px;animation-duration:${4+Math.random()*4}s;animation-delay:${Math.random()*3}s`;
+    h.onanimationend = () => h.remove();
+    document.body.appendChild(h);
+  }
+}
+
+cv.addEventListener('pointerdown', e => {
+  mouse = {x:e.clientX, y:e.clientY};
+  if(!img) return;
+  if(!opened) return;
+  if(marking){
+    marks.push({x:(e.clientX-ox)/(cols*cw), y:(e.clientY-oy)/(rows*ch)});
+    if(marks.length === 1) msg.textContent = "Now tap the other eye";
+    else if(marks.length === 2) msg.textContent = "Now tap the chin";
+    else { marking = false; msg.textContent = "Eyes are alive"; }
+    return;
+  }
+});
+const release = e => { if(e.pointerType !== 'mouse') mouse = null; };
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointerup', () => {
+  if(!img || opened) return;                     // first tap: portrait, name and song together
+  opened = true; msg.textContent = ""; bar.hidden = true; $('replay').hidden = false; build(true); cap.classList.add('show'); hearts();
+  if(song) audio.play().catch(() => msg.textContent = "The song could not be played");
+}); cv.addEventListener('pointercancel', release);
+addEventListener('pointermove', e => mouse = {x:e.clientX, y:e.clientY});
+[$('pic')].forEach(i => i.onchange = () => {
+  const f = i.files[0]; if(!f) return;
+  const r = new FileReader(); r.onload = () => { marks = []; marking = false; use(r.result); }; r.readAsDataURL(f);
+});
+$('song').onchange = e => {
+  const f = e.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => { song = audio.src = r.result; if(opened) audio.play().catch(()=>{}); msg.textContent = opened ? "" : img ? "Song added. Tap to open ❤️" : "Song added. Now choose a photo"; };
+  r.readAsDataURL(f);
+};
+$('replay').onclick = () => { if(!opened) return; build(true); audio.currentTime = 0; if(song) audio.play().catch(()=>{}); };
+$('save').onclick = () => {
+  if(!data){ msg.textContent = "Choose a photo first"; return; }                      // makes a copy with the photo built in
+  const out = SOURCE.replace(/const SONG = .*;/, () => `const SONG = ${JSON.stringify(song)};`).replace(/const PHOTO = .*;/, () => `const PHOTO = "${data}";`)
+                    .replace(/const MARKS = .*;/, () => `const MARKS = ${JSON.stringify(marks.length === 3 ? marks : [])};`);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([out], {type:'text/html'})); a.download = 'for-ilma.html'; a.click();
+  msg.textContent = "Saved as for-ilma.html with your photo and song inside";
+};
+addEventListener('resize', () => build(false));
+build(false); requestAnimationFrame(frame);
+if(PHOTO.startsWith('data:')) use(PHOTO);
+else if(PHOTO) fetch(PHOTO).then(r => r.ok ? r.blob() : Promise.reject()).then(b => use(URL.createObjectURL(b))).catch(fail);
+</script>
+</body>
+</html>
